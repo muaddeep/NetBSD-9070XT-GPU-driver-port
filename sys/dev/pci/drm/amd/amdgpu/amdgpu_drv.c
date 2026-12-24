@@ -3291,6 +3291,7 @@ MODULE_LICENSE("GPL and additional rights");
 #include <sys/kauth.h>
 #include <sys/kthread.h>
 #include <sys/sysctl.h>
+#include <dev/cons.h>
 #include <dev/wsfb/genfbvar.h>
 #include <dev/wscons/wsdisplayvar.h>
 #include <machine/bootinfo.h>
@@ -3306,6 +3307,7 @@ static void	amdgpu_attach(device_t, device_t, void *);
 static int	amdgpu_detach(device_t, int);
 static void	amdgpu_attachhook(device_t);
 
+#ifdef AMDGPU_MANUAL_START
 /*
  * For tests: with AMDGPU_MANUAL_START nothing touches the GPU until
  * someone sets hw.amdgpu0.start to 1.  By then there is a network to
@@ -3348,6 +3350,29 @@ amdgpu_sysctl_start(SYSCTLFN_ARGS)
 	return error;
 }
 
+cons_decl(null);
+void nullconsattach(int);
+
+/*
+ * init(8) needs a console, and there is no wsdisplay yet.  Lend it the
+ * null console's device; the kernel can still print to the screen.
+ */
+static int
+amdgpu_null_console(device_t self)
+{
+	struct consdev *cn = cn_tab;
+
+	if (cn == NULL || cn->cn_dev != NODEV)
+		return 0;
+	nullcninit(NULL);
+	nullconsattach(0);
+	cn->cn_dev = cn_tab->cn_dev;
+	cn_tab = cn;
+	aprint_normal_dev(self, "null console %s\n",
+	    cn->cn_dev != NODEV ? "attached" : "failed");
+	return 0;
+}
+
 static void
 amdgpu_manual_start(device_t self)
 {
@@ -3361,7 +3386,9 @@ amdgpu_manual_start(device_t self)
 	    amdgpu_sysctl_start, 0, (void *)self, 0,
 	    CTL_CREATE, CTL_EOL) != 0)
 		aprint_error_dev(self, "can't create sysctl\n");
+	config_finalize_register(self, amdgpu_null_console);
 }
+#endif
 
 bool	amdgpu_msi_ok(struct amdgpu_device *);
 
