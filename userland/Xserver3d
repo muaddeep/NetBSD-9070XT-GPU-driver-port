@@ -1,13 +1,14 @@
 #!/bin/sh
 # Not setuid, because a setuid X would ignore LD_LIBRARY_PATH.
-# X tells its parent that it is ready with SIGUSR1; pass that on to xinit.
+# X says that it is ready with a SIGUSR1 to its parent, which is sudo here,
+# so tell xinit when the socket appears.
 P=/usr/pkg/mesa26
-exec sudo -n /usr/bin/env LD_LIBRARY_PATH=$P/compat:$P/lib /bin/sh -c '
-	xinit=$1; shift
-	trap "" USR1
-	"$@" &
-	x=$!
-	trap "kill -USR1 $xinit" USR1
-	trap "kill $x" TERM INT HUP
-	while kill -0 $x 2>/dev/null; do wait $x; done
-' Xserver3d $PPID $P/bin/Xorg "$@"
+n=${1#:}
+(
+	i=0
+	while [ $i -lt 100 ] && ! [ -S /tmp/.X11-unix/X$n ]; do
+		sleep 0.1; i=$((i + 1))
+	done
+	kill -USR1 $PPID
+) &
+exec sudo -n /usr/bin/env LD_LIBRARY_PATH=$P/compat:$P/lib $P/bin/Xorg "$@"
