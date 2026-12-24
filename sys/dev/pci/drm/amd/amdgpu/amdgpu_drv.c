@@ -3339,7 +3339,11 @@ amdgpu_null_console(device_t self)
 int nbsd_backlight(int);
 #include "acpica.h"
 #if NACPICA > 0
-extern bool acpidisp_native_backlight;	/* dev/acpi/acpi_display.c */
+/*
+ * dev/acpi/acpi_display.c, with netbsd/patches/brightness-keys.diff.  Weak,
+ * so that a kernel without the patch links; it only lacks the hotkeys.
+ */
+extern bool acpidisp_native_backlight __attribute__((__weak__));
 #endif
 
 static int
@@ -3365,18 +3369,18 @@ static void
 amdgpu_brightness_step(int step)
 {
 	static unsigned last;
-	unsigned now = getticks();
 	int val = nbsd_backlight(-1);
 
-	if (val < 0 || now - last < mstohz(30))
+	if (val < 0 || getticks() - last < mstohz(30))
 		return;
-	last = now;
 	/* To the next multiple of the step; 0 is dim, but not off. */
 	if (step > 0)
 		val = (val / step + 1) * step;
 	else
 		val = (val - 1) / -step * -step;
 	nbsd_backlight(MAX(MIN(val, 100), 0));
+	/* Now, because the update can be slow and the second event waits. */
+	last = getticks();
 }
 
 static void
@@ -3408,7 +3412,8 @@ amdgpu_backlight_attach(device_t self)
 	    amdgpu_sysctl_brightness, 0, NULL, 0, CTL_CREATE, CTL_EOL) != 0)
 		aprint_error_dev(self, "can't create sysctl\n");
 #if NACPICA > 0
-	acpidisp_native_backlight = true;
+	if (&acpidisp_native_backlight != NULL)
+		acpidisp_native_backlight = true;
 #endif
 	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_UP,
 	    amdgpu_brightness_up, true);

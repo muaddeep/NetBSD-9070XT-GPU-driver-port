@@ -1657,6 +1657,8 @@ backlight_device_unregister(struct backlight_device *bd)
 
 /* The firmware's struct atif_qbtc_output, see nbsd_acpi.c. */
 static uint8_t backlight_curve[10 + 2 * 99];
+/* The driver uses the firmware's limits, so the curve fits its scale. */
+static bool backlight_curve_used;
 
 static bool
 nbsd_backlight_curve(void)
@@ -1689,7 +1691,8 @@ nbsd_backlight(int percent)
 		return -1;
 	if (percent >= 0) {
 		percent = MIN(percent, 100);
-		if (nbsd_backlight_curve() && percent < 100) {
+		if (backlight_curve_used && backlight_curve[9] > 0 &&
+		    percent < 100) {
 			/* Pairs of percent and signal, rising. */
 			const uint8_t *p = &backlight_curve[10];
 
@@ -1722,6 +1725,7 @@ nbsd_backlight_limits(int *minp, int *maxp)
 		return false;
 	*minp = backlight_curve[7];
 	*maxp = backlight_curve[8];
+	backlight_curve_used = true;
 	return true;
 }
 #endif

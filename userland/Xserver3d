@@ -16,4 +16,5 @@ n=${1#:}
 	done
 	kill -USR1 $PPID
 ) &
+# xinit can't signal sudo, which is root's: startx3d has X stop by itself.
 exec sudo -n /usr/bin/env LD_LIBRARY_PATH=$P/compat:$P/lib $P/bin/Xorg "$@"

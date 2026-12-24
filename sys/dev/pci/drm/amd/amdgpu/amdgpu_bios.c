@@ -487,10 +487,11 @@ static bool amdgpu_read_disabled_bios(struct amdgpu_device *adev)
 }
 
 #ifdef __NetBSD__
+#include "acpica.h"
 const void *nbsd_acpi_table(const char *, size_t *);
 #endif
 
-#if defined(CONFIG_ACPI) || defined(__NetBSD__)
+#if defined(CONFIG_ACPI) || (defined(__NetBSD__) && NACPICA > 0)
 /**
  * amdgpu_acpi_vfct_match() - Check if a VFCT entry matches the device
  * @adev: AMDGPU device
