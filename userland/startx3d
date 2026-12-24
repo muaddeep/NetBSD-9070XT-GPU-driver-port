@@ -3,6 +3,7 @@
 # startx3d [client [args]]; the client is ~/.xsession if not given.
 P=/usr/pkg/mesa26
 export LD_LIBRARY_PATH=$P/compat:$P/lib
+export LIBVA_DRIVERS_PATH=$P/lib/dri
 export PATH=$PATH:/usr/X11R7/bin:/usr/pkg/bin
 if [ $# -eq 0 ]; then
 	set -- /bin/sh "$HOME/.xsession"

@@ -50,7 +50,7 @@ NB="-Dalloca=__builtin_alloca -mtls-dialect=gnu -I/usr/X11R7/include"
 [ -f build/build.ninja ] || meson setup build -Dc_args="$NB" -Dcpp_args="$NB" --prefix=$P --buildtype=release \
     -Dgallium-drivers=radeonsi,llvmpipe -Dvulkan-drivers= -Dplatforms=x11 \
     -Dglx=dri -Degl=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled \
-    -Dllvm=enabled -Dshared-llvm=enabled -Dvideo-codecs= -Dvalgrind=disabled \
+    -Dllvm=enabled -Dshared-llvm=enabled -Dgallium-va=enabled -Dvideo-codecs=all -Dvalgrind=disabled \
     -Dlibunwind=disabled -Dlmsensors=disabled -Dzstd=disabled \
     -Dc_link_args=-Wl,-R$P/lib -Dcpp_link_args=-Wl,-R$P/lib
 nice -n 15 ninja -C build -j7
