@@ -486,7 +486,11 @@ static bool amdgpu_read_disabled_bios(struct amdgpu_device *adev)
 		false : amdgpu_asic_read_disabled_bios(adev);
 }
 
-#ifdef CONFIG_ACPI
+#ifdef __NetBSD__
+const void *nbsd_acpi_table(const char *, size_t *);
+#endif
+
+#if defined(CONFIG_ACPI) || defined(__NetBSD__)
 /**
  * amdgpu_acpi_vfct_match() - Check if a VFCT entry matches the device
  * @adev: AMDGPU device
@@ -528,15 +532,25 @@ static int amdgpu_acpi_vfct_match(struct amdgpu_device *adev,
 
 static bool amdgpu_acpi_vfct_bios(struct amdgpu_device *adev)
 {
+#ifdef __NetBSD__
+	const void *hdr;
+#else
 	struct acpi_table_header *hdr;
+#endif
 	acpi_size tbl_size;
 	UEFI_ACPI_VFCT *vfct;
 	unsigned int offset;
 	bool r = false;
 
+#ifdef __NetBSD__
+	hdr = nbsd_acpi_table("VFCT", &tbl_size);
+	if (hdr == NULL)
+		return false;
+#else
 	if (!ACPI_SUCCESS(acpi_get_table("VFCT", 1, &hdr)))
 		return false;
 	tbl_size = hdr->length;
+#endif
 	if (tbl_size < sizeof(UEFI_ACPI_VFCT)) {
 		dev_info(adev->dev, "ACPI VFCT table present but broken (too short #1),skipping\n");
 		goto out;
@@ -580,7 +594,9 @@ static bool amdgpu_acpi_vfct_bios(struct amdgpu_device *adev)
 	dev_info(adev->dev, "ACPI VFCT table present but broken (too short #2),skipping\n");
 
 out:
+#ifndef __NetBSD__
 	acpi_put_table(hdr);
+#endif
 	return r;
 }
 #else

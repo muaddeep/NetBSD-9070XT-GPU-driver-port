@@ -3289,6 +3289,8 @@ MODULE_LICENSE("GPL and additional rights");
 #include <linux/backlight.h>
 
 #include <sys/kauth.h>
+#include <sys/kthread.h>
+#include <sys/sysctl.h>
 #include <dev/wsfb/genfbvar.h>
 #include <dev/wscons/wsdisplayvar.h>
 #include <machine/bootinfo.h>
@@ -3303,6 +3305,63 @@ static int	amdgpu_match(device_t, cfdata_t, void *);
 static void	amdgpu_attach(device_t, device_t, void *);
 static int	amdgpu_detach(device_t, int);
 static void	amdgpu_attachhook(device_t);
+
+/*
+ * For tests: with AMDGPU_MANUAL_START nothing touches the GPU until
+ * someone sets hw.amdgpu0.start to 1.  By then there is a network to
+ * look at what happens.
+ */
+static void
+amdgpu_start_thread(void *arg)
+{
+	device_t self = arg;
+
+	/* Not MPSAFE: has the kernel lock, like the mountroot thread. */
+	aprint_normal_dev(self, "starting\n");
+	amdgpu_attachhook(self);
+	aprint_normal_dev(self, "start is done\n");
+	kthread_exit(0);
+}
+
+static int
+amdgpu_sysctl_start(SYSCTLFN_ARGS)
+{
+	static bool started;		/* under the kernel lock */
+	struct sysctlnode node = *rnode;
+	int error, val = started;
+
+	node.sysctl_data = &val;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL)
+		return error;
+	if (val != 1)
+		return EINVAL;
+	KERNEL_LOCK(1, NULL);
+	if (started)
+		error = EBUSY;
+	else {
+		started = true;
+		error = kthread_create(PRI_NONE, 0, NULL, amdgpu_start_thread,
+		    rnode->sysctl_data, NULL, "amdgpustart");
+	}
+	KERNEL_UNLOCK_ONE(NULL);
+	return error;
+}
+
+static void
+amdgpu_manual_start(device_t self)
+{
+	const struct sysctlnode *node;
+
+	if (sysctl_createv(NULL, 0, NULL, &node, 0, CTLTYPE_NODE,
+	    device_xname(self), NULL, NULL, 0, NULL, 0,
+	    CTL_HW, CTL_CREATE, CTL_EOL) != 0 ||
+	    sysctl_createv(NULL, 0, &node, NULL, CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "start", SYSCTL_DESCR("Start the GPU"),
+	    amdgpu_sysctl_start, 0, (void *)self, 0,
+	    CTL_CREATE, CTL_EOL) != 0)
+		aprint_error_dev(self, "can't create sysctl\n");
+}
 
 bool	amdgpu_msi_ok(struct amdgpu_device *);
 
@@ -3544,7 +3603,13 @@ amdgpu_attach(device_t parent, device_t self, void *aux)
 
 	adev->shutdown = true;
 	/* firmware is on the root fs */
+#ifdef AMDGPU_MANUAL_START
+	aprint_normal_dev(self, "not started, set hw.%s.start=1\n",
+	    device_xname(self));
+	amdgpu_manual_start(self);
+#else
 	config_mountroot(self, amdgpu_attachhook);
+#endif
 }
 
 /* ---- genfb console on the fbdev buffer ---- */

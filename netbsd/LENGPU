@@ -1,0 +1,13 @@
+# The ThinkPad E14 kernel with the amdgpu port instead of NetBSD's own DRM.
+include "arch/amd64/conf/TPAD"
+no i915drmkms* at pci?
+no intelfb* at intelfbbus?
+no radeon* at pci?
+no radeondrmkmsfb* at radeonfbbus?
+no nouveau* at pci?
+no nouveaufb* at nouveaufbbus?
+no options DRM_LEGACY
+amdgpu*		at pci? dev ? function ?
+dri*		at amdgpu?
+amdgpufb*	at amdgpufbbus?
+options 	AMDGPU_MANUAL_START	# sysctl -w hw.amdgpu0.start=1
