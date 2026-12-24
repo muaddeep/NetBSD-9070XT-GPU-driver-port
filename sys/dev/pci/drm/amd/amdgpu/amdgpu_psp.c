@@ -695,6 +695,43 @@ static bool psp_err_warn(struct psp_context *psp)
 	return true;
 }
 
+#ifdef AMDGPU_MANUAL_START
+/*
+ * Diagnosis: the 820M's PSP answered its first command only after our
+ * timeout.  Find out when, and whether ringing again makes it answer.
+ */
+static bool
+psp_late_fence(struct psp_context *psp, int index, uint32_t cmd_id)
+{
+	struct amdgpu_device *adev = psp->adev;
+	volatile unsigned int *fence = psp->fence_buf;
+	struct amdgpu_vmhub *hub = &adev->vmhub[AMDGPU_MMHUB0(0)];
+	int ms;
+
+	printf("drm: psp cmd 0x%x late: fence %u want %d, wptr %u, "
+	    "fault 0x%x\n", cmd_id, *fence, index, psp_ring_get_wptr(psp),
+	    RREG32(hub->vm_l2_pro_fault_status));
+	for (ms = 0; ms < 8000; ms++) {
+		if (*fence == index) {
+			printf("drm: psp cmd 0x%x answered %d ms late\n",
+			    cmd_id, ms);
+			return true;
+		}
+		if (ms == 4000) {
+			printf("drm: psp: ring the doorbell again\n");
+			psp_ring_set_wptr(psp, psp_ring_get_wptr(psp));
+		} else if (ms == 6000) {
+			printf("drm: psp: flush the GART TLB\n");
+			amdgpu_gart_invalidate_tlb(adev);
+		}
+		/* Sleep, not spin: gives up the kernel lock. */
+		kpause("psplate", false, 1, NULL);
+		ms += 9;	/* 10 ms with the ms++ */
+	}
+	return false;
+}
+#endif
+
 static int
 psp_cmd_submit_buf(struct psp_context *psp,
 		   struct amdgpu_firmware_info *ucode,
@@ -735,6 +772,14 @@ psp_cmd_submit_buf(struct psp_context *psp,
 		usleep_range(60, 100);
 		amdgpu_device_invalidate_hdp(psp->adev, NULL);
 	}
+#ifdef AMDGPU_MANUAL_START
+	if (timeout == 0 &&
+	    psp_late_fence(psp, index, psp->cmd_buf_mem->cmd_id))
+		timeout = 1;
+	else if (timeout > 0 && timeout < psp->adev->psp_timeout - 1000)
+		printf("drm: psp cmd 0x%x took %d polls\n",
+		    psp->cmd_buf_mem->cmd_id, psp->adev->psp_timeout - timeout);
+#endif
 
 	/* We allow TEE_ERROR_NOT_SUPPORTED for VMR command and PSP_ERR_UNKNOWN_COMMAND in SRIOV */
 	skip_unsupport = (psp->cmd_buf_mem->resp.status == TEE_ERROR_NOT_SUPPORTED ||
@@ -3211,6 +3256,11 @@ failed:
 	 * psp->cmd destory) are delayed to psp_hw_fini
 	 */
 	psp_ring_destroy(psp, PSP_RING_TYPE__KM);
+#ifdef AMDGPU_MANUAL_START
+	if (psp->fence_buf != NULL)
+		printf("drm: psp fence after ring destroy: %u\n",
+		    *(volatile unsigned int *)psp->fence_buf);
+#endif
 	return ret;
 }
 
