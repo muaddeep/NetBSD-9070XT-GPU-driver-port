@@ -202,8 +202,13 @@ loadfirmware(const char *name, u_char **bufp, size_t *buflen)
 	drv[slash - name] = '\0';
 	img = slash + 1;
 
-	if ((error = firmware_open(drv, img, &fh)) != 0)
+	if ((error = firmware_open(drv, img, &fh)) != 0) {
+		printf("drm: firmware %s: error %d\n", name, error);
 		return error;
+	}
+#ifdef DRMDEBUG
+	printf("drm: firmware %s\n", name);
+#endif
 	size = firmware_get_size(fh);
 	if (size <= 0 || size > 64 * 1024 * 1024) {	/* biggest amdgpu blob is like 5 MB */
 		firmware_close(fh);

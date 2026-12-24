@@ -40,7 +40,7 @@
  * __drm_debug: Enable debug output.
  * Bitmask of DRM_UT_x. See include/drm/drm_print.h for details.
  */
-#ifdef DRMDEBUG
+#if defined(DRMDEBUG) && !defined(__NetBSD__)	/* only dev_info() etc. */
 unsigned long __drm_debug = BIT(DRM_UT_CORE) | BIT(DRM_UT_DRIVER);
 #else
 unsigned long __drm_debug;

@@ -12,3 +12,5 @@ dri*		at amdgpu?
 amdgpufb*	at amdgpufbbus?
 options 	AMDGPU_MANUAL_START	# sysctl -w hw.amdgpu0.start=1
 pseudo-device	nullcons	# until the GPU has started
+options 	DRMDEBUG	# the driver's info messages
+options 	MSGBUFSIZE=262144
