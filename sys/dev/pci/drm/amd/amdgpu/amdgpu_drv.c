@@ -3376,8 +3376,14 @@ amdgpu_backlight_attach(device_t self)
 {
 	const struct sysctlnode *node;
 
-	if (nbsd_backlight(-1) < 0)
+	switch (nbsd_backlight(-1)) {
+	case -1:
 		return;
+	case 0:
+		/* The driver didn't get a level from the firmware. */
+		nbsd_backlight(100);
+		break;
+	}
 	if (sysctl_createv(NULL, 0, NULL, &node, 0, CTLTYPE_NODE,
 	    device_xname(self), NULL, NULL, 0, NULL, 0,
 	    CTL_HW, CTL_CREATE, CTL_EOL) != 0 ||
