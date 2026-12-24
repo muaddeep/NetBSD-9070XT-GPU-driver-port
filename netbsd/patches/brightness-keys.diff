@@ -1,0 +1,59 @@
+diff --color -ru a/sys/dev/acpi/acpi_display.c b/sys/dev/acpi/acpi_display.c
+--- a/sys/dev/acpi/acpi_display.c	2026-12-24 12:50:54.624260660 +0200
++++ b/sys/dev/acpi/acpi_display.c	2026-12-24 12:51:11.224242035 +0200
+@@ -345,6 +345,12 @@
+ static void	acpidisp_vga_notify_handler(ACPI_HANDLE, uint32_t, void *);
+ static void	acpidisp_out_notify_handler(ACPI_HANDLE, uint32_t, void *);
+ 
++/*
++ * Set by a graphics driver that controls the backlight itself: then
++ * the hotkeys go to it through pmf(9), and not to _BCM.
++ */
++bool acpidisp_native_backlight;
++
+ static void	acpidisp_vga_cycle_output_device_callback(void *);
+ static void	acpidisp_vga_output_device_change_callback(void *);
+ static void	acpidisp_out_increase_brightness_callback(void *);
+@@ -1089,7 +1095,7 @@
+ 	uint8_t max, lo, up;
+ 	int cur;
+ 
+-	if (bc == NULL) {
++	if (bc == NULL || acpidisp_native_backlight) {
+ 		/* Fallback to pmf(9). */
+ 		pmf_event_inject(NULL, PMFE_DISPLAY_BRIGHTNESS_UP);
+ 		return;
+@@ -1121,7 +1127,7 @@
+ 	uint8_t min, lo, up;
+ 	int cur;
+ 
+-	if (bc == NULL) {
++	if (bc == NULL || acpidisp_native_backlight) {
+ 		/* Fallback to pmf(9). */
+ 		pmf_event_inject(NULL, PMFE_DISPLAY_BRIGHTNESS_DOWN);
+ 		return;
+diff --color -ru a/sys/dev/acpi/thinkpad_acpi.c b/sys/dev/acpi/thinkpad_acpi.c
+--- a/sys/dev/acpi/thinkpad_acpi.c	2026-12-24 12:50:54.624260660 +0200
++++ b/sys/dev/acpi/thinkpad_acpi.c	2026-12-24 12:50:54.644260635 +0200
+@@ -512,7 +512,9 @@
+ 
+ 		switch (event) {
+ 		case THINKPAD_NOTIFY_BrightnessUp:
+-			thinkpad_brightness_up(self);
++			/* Also reaches our own handler. */
++			pmf_event_inject(NULL,
++			    PMFE_DISPLAY_BRIGHTNESS_UP);
+ #ifndef THINKPAD_NORMAL_HOTKEYS
+ 			if (sc->sc_smpsw_valid == false)
+ 				break;
+@@ -521,7 +523,9 @@
+ #endif
+ 			break;
+ 		case THINKPAD_NOTIFY_BrightnessDown:
+-			thinkpad_brightness_down(self);
++			/* Also reaches our own handler. */
++			pmf_event_inject(NULL,
++			    PMFE_DISPLAY_BRIGHTNESS_DOWN);
+ #ifndef THINKPAD_NORMAL_HOTKEYS
+ 			if (sc->sc_smpsw_valid == false)
+ 				break;

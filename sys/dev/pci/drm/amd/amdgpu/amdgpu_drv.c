@@ -3337,6 +3337,10 @@ amdgpu_null_console(device_t self)
  * The backlight: hw.amdgpu0.brightness in percent, and the hotkeys.
  */
 int nbsd_backlight(int);
+#include "acpica.h"
+#if NACPICA > 0
+extern bool acpidisp_native_backlight;	/* dev/acpi/acpi_display.c */
+#endif
 
 static int
 amdgpu_sysctl_brightness(SYSCTLFN_ARGS)
@@ -3353,22 +3357,33 @@ amdgpu_sysctl_brightness(SYSCTLFN_ARGS)
 	return nbsd_backlight(val) < 0 ? ENXIO : 0;
 }
 
+/*
+ * One key press can arrive twice, from the ThinkPad's HKEY device and as
+ * an ACPI video notification.
+ */
+static void
+amdgpu_brightness_step(int step)
+{
+	static unsigned last;
+	unsigned now = getticks();
+	int val = nbsd_backlight(-1);
+
+	if (val < 0 || now - last < mstohz(30))
+		return;
+	last = now;
+	nbsd_backlight(MAX(MIN(val + step, 100), 1));
+}
+
 static void
 amdgpu_brightness_up(device_t self)
 {
-	int val = nbsd_backlight(-1);
-
-	if (val >= 0)
-		nbsd_backlight(MIN(val + 5, 100));
+	amdgpu_brightness_step(5);
 }
 
 static void
 amdgpu_brightness_down(device_t self)
 {
-	int val = nbsd_backlight(-1);
-
-	if (val >= 0)
-		nbsd_backlight(MAX(val - 5, 1));
+	amdgpu_brightness_step(-5);
 }
 
 static void
@@ -3391,6 +3406,9 @@ amdgpu_backlight_attach(device_t self)
 	    CTLTYPE_INT, "brightness", SYSCTL_DESCR("Backlight, percent"),
 	    amdgpu_sysctl_brightness, 0, NULL, 0, CTL_CREATE, CTL_EOL) != 0)
 		aprint_error_dev(self, "can't create sysctl\n");
+#if NACPICA > 0
+	acpidisp_native_backlight = true;
+#endif
 	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_UP,
 	    amdgpu_brightness_up, false);
 	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_DOWN,
