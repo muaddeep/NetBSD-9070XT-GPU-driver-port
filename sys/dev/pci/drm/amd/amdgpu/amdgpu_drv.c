@@ -3410,9 +3410,9 @@ amdgpu_backlight_attach(device_t self)
 	acpidisp_native_backlight = true;
 #endif
 	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_UP,
-	    amdgpu_brightness_up, false);
+	    amdgpu_brightness_up, true);
 	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_DOWN,
-	    amdgpu_brightness_down, false);
+	    amdgpu_brightness_down, true);
 }
 
 #ifdef AMDGPU_MANUAL_START
