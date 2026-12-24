@@ -1,8 +1,13 @@
 #!/bin/sh
+# X with the Mesa in /usr/pkg/mesa26, for startx3d and for xdm.
 # Not setuid, because a setuid X would ignore LD_LIBRARY_PATH.
+P=/usr/pkg/mesa26
+if [ "$(id -u)" = 0 ]; then
+	export LD_LIBRARY_PATH=$P/compat:$P/lib
+	exec $P/bin/Xorg "$@"
+fi
 # X says that it is ready with a SIGUSR1 to its parent, which is sudo here,
 # so tell xinit when the socket appears.
-P=/usr/pkg/mesa26
 n=${1#:}
 (
 	i=0
