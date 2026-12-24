@@ -1630,6 +1630,27 @@ backlight_device_unregister(struct backlight_device *bd)
 }
 
 #ifdef __NetBSD__
+#include "acpica.h"
+
+/* The firmware's struct atif_qbtc_output, see nbsd_acpi.c. */
+static uint8_t backlight_curve[10 + 2 * 99];
+
+static bool
+nbsd_backlight_curve(void)
+{
+#if NACPICA > 0
+	extern size_t nbsd_acpi_backlight_curve(uint8_t *, size_t);
+	static int have = -1;
+
+	if (have == -1)
+		have = nbsd_acpi_backlight_curve(backlight_curve,
+		    sizeof(backlight_curve)) != 0;
+	return have;
+#else
+	return false;
+#endif
+}
+
 /*
  * Set (percent >= 0) or only get the panel's brightness, in percent.
  * Returns -1 if there is no backlight.
@@ -1638,15 +1659,47 @@ int
 nbsd_backlight(int percent)
 {
 	struct backlight_device *bd = SLIST_FIRST(&backlight_device_list);
-	int max;
+	static int cur = -1;
+	int i, max, signal;
 
 	if (bd == NULL || (max = bd->props.max_brightness) <= 0)
 		return -1;
 	if (percent >= 0) {
-		bd->props.brightness = max * MIN(percent, 100) / 100;
+		percent = MIN(percent, 100);
+		if (nbsd_backlight_curve() && percent < 100) {
+			/* Pairs of percent and signal, rising. */
+			const uint8_t *p = &backlight_curve[10];
+
+			signal = backlight_curve[7];
+			for (i = 0; i < backlight_curve[9]; i++) {
+				if (p[2 * i] > percent)
+					break;
+				signal = p[2 * i + 1];
+			}
+			/* The driver scales 0..max to lowest..highest. */
+			signal = MIN(MAX(signal, backlight_curve[7]),
+			    backlight_curve[8]) - backlight_curve[7];
+			bd->props.brightness = max * signal /
+			    (backlight_curve[8] - backlight_curve[7]);
+		} else
+			bd->props.brightness = max * percent / 100;
 		bd->ops->update_status(bd);
+		cur = percent;
 	}
+	if (cur >= 0)
+		return cur;
 	return (bd->props.brightness * 100 + max / 2) / max;
+}
+
+/* The limits of the backlight signal, 0..255, if the firmware has them. */
+bool
+nbsd_backlight_limits(int *minp, int *maxp)
+{
+	if (!nbsd_backlight_curve())
+		return false;
+	*minp = backlight_curve[7];
+	*maxp = backlight_curve[8];
+	return true;
 }
 #endif
 

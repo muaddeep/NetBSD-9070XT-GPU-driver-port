@@ -4928,6 +4928,16 @@ static void amdgpu_dm_update_backlight_caps(struct amdgpu_display_manager *dm,
 	if (caps->caps_valid)
 		return;
 
+#ifdef __NetBSD__
+	/* nbsd_backlight() applies the curve that comes with the limits. */
+	extern bool nbsd_backlight_limits(int *, int *);
+	if (bl_idx == 0 && !caps->aux_support &&
+	    nbsd_backlight_limits(&caps->min_input_signal,
+	    &caps->max_input_signal)) {
+		caps->caps_valid = true;
+		return;
+	}
+#endif
 #if defined(CONFIG_ACPI)
 	amdgpu_acpi_get_backlight_caps(caps);
 

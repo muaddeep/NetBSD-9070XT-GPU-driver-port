@@ -3352,7 +3352,7 @@ amdgpu_sysctl_brightness(SYSCTLFN_ARGS)
 	error = sysctl_lookup(SYSCTLFN_CALL(&node));
 	if (error != 0 || newp == NULL)
 		return error;
-	if (val < 1 || val > 100)
+	if (val < 0 || val > 100)
 		return EINVAL;
 	return nbsd_backlight(val) < 0 ? ENXIO : 0;
 }
@@ -3371,7 +3371,12 @@ amdgpu_brightness_step(int step)
 	if (val < 0 || now - last < mstohz(30))
 		return;
 	last = now;
-	nbsd_backlight(MAX(MIN(val + step, 100), 1));
+	/* To the next multiple of the step; 0 is dim, but not off. */
+	if (step > 0)
+		val = (val / step + 1) * step;
+	else
+		val = (val - 1) / -step * -step;
+	nbsd_backlight(MAX(MIN(val, 100), 0));
 }
 
 static void
@@ -3391,14 +3396,10 @@ amdgpu_backlight_attach(device_t self)
 {
 	const struct sysctlnode *node;
 
-	switch (nbsd_backlight(-1)) {
-	case -1:
+	if (nbsd_backlight(-1) < 0)
 		return;
-	case 0:
-		/* The driver didn't get a level from the firmware. */
-		nbsd_backlight(100);
-		break;
-	}
+	/* The driver doesn't take over the level that the firmware used. */
+	nbsd_backlight(50);
 	if (sysctl_createv(NULL, 0, NULL, &node, 0, CTLTYPE_NODE,
 	    device_xname(self), NULL, NULL, 0, NULL, 0,
 	    CTL_HW, CTL_CREATE, CTL_EOL) != 0 ||
