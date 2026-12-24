@@ -1,0 +1,8 @@
+#!/bin/sh
+# X with the Mesa in /usr/pkg/mesa26, leaving the system's Mesa alone.
+# startx3d [client]; the client is ~/.xsession if not given.
+P=/usr/pkg/mesa26
+export LD_LIBRARY_PATH=$P/compat:$P/lib
+export PATH=$PATH:/usr/X11R7/bin:/usr/pkg/bin
+[ $# -gt 0 ] || set -- "$HOME/.xsession"
+exec /usr/X11R7/bin/startx /bin/sh "$@" -- $P/bin/Xserver3d -config xorg.conf.amdgpu3d -noreset

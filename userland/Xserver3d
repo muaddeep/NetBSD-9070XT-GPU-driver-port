@@ -1,0 +1,13 @@
+#!/bin/sh
+# Not setuid, because a setuid X would ignore LD_LIBRARY_PATH.
+# X tells its parent that it is ready with SIGUSR1; pass that on to xinit.
+P=/usr/pkg/mesa26
+exec sudo -n /usr/bin/env LD_LIBRARY_PATH=$P/compat:$P/lib /bin/sh -c '
+	xinit=$1; shift
+	trap "" USR1
+	"$@" &
+	x=$!
+	trap "kill -USR1 $xinit" USR1
+	trap "kill $x" TERM INT HUP
+	while kill -0 $x 2>/dev/null; do wait $x; done
+' Xserver3d $PPID $P/bin/Xorg "$@"

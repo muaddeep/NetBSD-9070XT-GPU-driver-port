@@ -1,0 +1,39 @@
+# X on the amdgpu kernel driver with Mesa 26 (glamor):
+#	startx -- -config xorg.conf.amdgpu3d
+Section "ServerFlags"
+	Option		"AutoAddGPU" "off"
+EndSection
+
+
+Section "InputDevice"
+	Identifier	"Keyboard0"
+	Driver		"kbd"
+EndSection
+
+Section "InputDevice"
+	Identifier	"Mouse0"
+	Driver		"mouse"
+	Option		"Protocol" "wsmouse"
+	Option		"Device" "/dev/wsmouse"
+	Option		"ZAxisMapping" "4 5 6 7"
+EndSection
+
+Section "Device"
+	Identifier	"Radeon"
+	Driver		"modesetting"
+	Option		"kmsdev" "/dev/dri/card0"
+	Option		"AccelMethod" "glamor"
+EndSection
+
+Section "Screen"
+	Identifier	"Screen0"
+	Device		"Radeon"
+	DefaultDepth	24
+EndSection
+
+Section "ServerLayout"
+	Identifier	"Layout0"
+	Screen		"Screen0"
+	InputDevice	"Mouse0" "CorePointer"
+	InputDevice	"Keyboard0" "CoreKeyboard"
+EndSection
