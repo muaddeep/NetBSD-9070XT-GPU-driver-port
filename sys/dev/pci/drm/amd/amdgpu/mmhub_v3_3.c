@@ -563,6 +563,47 @@ static void mmhub_v3_3_gart_disable(struct amdgpu_device *adev)
  * @adev: amdgpu_device pointer
  * @value: true redirects VM faults to the default page
  */
+#ifdef AMDGPU_MANUAL_START
+/*
+ * Diagnosis for amdgpu_psp.c: turn the hub's features off one by one.
+ * Returns the step's name, NULL after the last one.
+ */
+const char *mmhub_v3_3_test_step(struct amdgpu_device *, int);
+
+const char *
+mmhub_v3_3_test_step(struct amdgpu_device *adev, int step)
+{
+	u32 tmp;
+
+	switch (step) {
+	case 0:
+		WREG32_SOC15(MMHUB, 0, regDAGB1_L1TLB_REG_RW_3_3, 0);
+		return "DAGB1 TLS off";
+	case 1:
+		WREG32_SOC15(MMHUB, 0, regMMVM_L2_SAW_CONTEXT0_CNTL, 0);
+		return "SAW context off";
+	case 2:
+		tmp = RREG32_SOC15(MMHUB, 0, regMMVM_L2_CNTL);
+		tmp = REG_SET_FIELD(tmp, MMVM_L2_CNTL, ENABLE_L2_CACHE, 0);
+		WREG32_SOC15(MMHUB, 0, regMMVM_L2_CNTL, tmp);
+		return "L2 cache off";
+	case 3:
+		WREG32_SOC15(MMHUB, 0, regMMVM_CONTEXT0_CNTL, 0);
+		return "context 0 off";
+	case 4:
+		tmp = RREG32_SOC15(MMHUB, 0, regMMMC_VM_MX_L1_TLB_CNTL);
+		tmp = REG_SET_FIELD(tmp, MMMC_VM_MX_L1_TLB_CNTL,
+		    ENABLE_L1_TLB, 0);
+		WREG32_SOC15(MMHUB, 0, regMMMC_VM_MX_L1_TLB_CNTL, tmp);
+		return "L1 TLB off";
+	case 5:
+		mmhub_v3_3_gart_disable(adev);
+		return "GART disabled";
+	}
+	return NULL;
+}
+#endif
+
 static void mmhub_v3_3_set_fault_enable_default(struct amdgpu_device *adev,
 						  bool value)
 {

@@ -697,37 +697,64 @@ static bool psp_err_warn(struct psp_context *psp)
 
 #ifdef AMDGPU_MANUAL_START
 /*
- * Diagnosis: the 820M's PSP answered its first command only after our
- * timeout.  Find out when, and whether ringing again makes it answer.
+ * Diagnosis: the 820M's PSP answers its first command only while we
+ * turn the hardware off again.  Find the step that lets it.
  */
+const char *mmhub_v3_3_test_step(struct amdgpu_device *, int);
+static bool psp_test_stepped;
+
+static bool
+psp_test_wait(struct psp_context *psp, int index, const char *what)
+{
+	volatile unsigned int *fence = psp->fence_buf;
+	int i;
+
+	for (i = 0; i < 100; i++) {
+		if (*fence == index) {
+			printf("drm: psp: ANSWER %d ms after: %s\n", i * 10, what);
+			return true;
+		}
+		kpause("psplate", false, 1, NULL);
+	}
+	printf("drm: psp: no answer after: %s\n", what);
+	return false;
+}
+
 static bool
 psp_late_fence(struct psp_context *psp, int index, uint32_t cmd_id)
 {
 	struct amdgpu_device *adev = psp->adev;
-	volatile unsigned int *fence = psp->fence_buf;
 	struct amdgpu_vmhub *hub = &adev->vmhub[AMDGPU_MMHUB0(0)];
-	int ms;
+	uint64_t *pte = adev->gart.ptr;
+	const char *what;
+	int i;
 
+	i = (psp->fw_pri_mc_addr - adev->gmc.gart_start) >> 12;
 	printf("drm: psp cmd 0x%x late: fence %u want %d, wptr %u, "
-	    "fault 0x%x\n", cmd_id, *fence, index, psp_ring_get_wptr(psp),
-	    RREG32(hub->vm_l2_pro_fault_status));
-	for (ms = 0; ms < 8000; ms++) {
-		if (*fence == index) {
-			printf("drm: psp cmd 0x%x answered %d ms late\n",
-			    cmd_id, ms);
-			return true;
-		}
-		if (ms == 4000) {
-			printf("drm: psp: ring the doorbell again\n");
-			psp_ring_set_wptr(psp, psp_ring_get_wptr(psp));
-		} else if (ms == 6000) {
-			printf("drm: psp: flush the GART TLB\n");
-			amdgpu_gart_invalidate_tlb(adev);
-		}
-		/* Sleep, not spin: gives up the kernel lock. */
-		kpause("psplate", false, 1, NULL);
-		ms += 9;	/* 10 ms with the ms++ */
+	    "fault 0x%x, ctx0 0x%x, pte 0x%llx, ih %u/%u\n", cmd_id,
+	    *(volatile unsigned int *)psp->fence_buf, index,
+	    psp_ring_get_wptr(psp), RREG32(hub->vm_l2_pro_fault_status),
+	    RREG32(hub->vm_context0_cntl),
+	    psp->fw_pri_mc_addr >= adev->gmc.gart_start ?
+	    (unsigned long long)pte[i] : 0ULL,
+	    amdgpu_ih_get_wptr(adev, &adev->irq.ih), adev->irq.ih.rptr);
+	if (psp_test_wait(psp, index, "waiting"))
+		return true;
+	if (psp_test_stepped)
+		return false;
+	psp_test_stepped = true;
+	for (i = 0; i < adev->num_ip_blocks; i++) {
+		if (adev->ip_blocks[i].version->type != AMD_IP_BLOCK_TYPE_IH ||
+		    !adev->ip_blocks[i].status.hw)
+			continue;
+		adev->ip_blocks[i].version->funcs->hw_fini(&adev->ip_blocks[i]);
+		adev->ip_blocks[i].status.hw = false;
+		if (psp_test_wait(psp, index, "interrupt ring off"))
+			return false;
 	}
+	for (i = 0; (what = mmhub_v3_3_test_step(adev, i)) != NULL; i++)
+		if (psp_test_wait(psp, index, what))
+			break;
 	return false;
 }
 #endif
@@ -880,6 +907,9 @@ static int psp_load_toc(struct psp_context *psp,
 			uint32_t *tmr_size)
 {
 	int ret;
+#ifdef AMDGPU_MANUAL_START
+	int r2;
+#endif
 	struct psp_gfx_cmd_resp *cmd = acquire_psp_cmd_buf(psp);
 
 	/* Copy toc to psp firmware private buffer */
@@ -893,6 +923,31 @@ static int psp_load_toc(struct psp_context *psp,
 
 	ret = psp_cmd_submit_buf(psp, NULL, cmd,
 				 psp->fence_buf_mc_addr);
+#ifdef AMDGPU_MANUAL_START
+	if (ret) {
+		struct amdgpu_device *adev = psp->adev;
+		struct amdgpu_bo *bo = NULL;
+		uint64_t mc;
+		void *va;
+
+		printf("drm: psp: again, with the TOC in VRAM\n");
+		adev->mmhub.funcs->gart_enable(adev);
+		amdgpu_gmc_flush_gpu_tlb(adev, 0, AMDGPU_MMHUB0(0), 0);
+		if (amdgpu_bo_create_kernel(adev, PSP_1_MEG, PSP_1_MEG,
+		    AMDGPU_GEM_DOMAIN_VRAM, &bo, &mc, &va) == 0) {
+			memcpy(va, psp->toc.start_addr, psp->toc.size_bytes);
+			memset(cmd, 0, sizeof(*cmd));
+			psp_prep_load_toc_cmd_buf(cmd, mc, psp->toc.size_bytes);
+			r2 = psp_cmd_submit_buf(psp, NULL, cmd,
+			    psp->fence_buf_mc_addr);
+			printf("drm: psp: TOC in VRAM: %d, status 0x%x, "
+			    "TMR size 0x%x\n", r2,
+			    psp->cmd_buf_mem->resp.status,
+			    psp->cmd_buf_mem->resp.tmr_size);
+			amdgpu_bo_free_kernel(&bo, &mc, &va);
+		}
+	}
+#endif
 	if (!ret)
 		*tmr_size = psp->cmd_buf_mem->resp.tmr_size;
 
