@@ -1629,6 +1629,27 @@ backlight_device_unregister(struct backlight_device *bd)
 	free(bd, M_DRM, sizeof(*bd));
 }
 
+#ifdef __NetBSD__
+/*
+ * Set (percent >= 0) or only get the panel's brightness, in percent.
+ * Returns -1 if there is no backlight.
+ */
+int
+nbsd_backlight(int percent)
+{
+	struct backlight_device *bd = SLIST_FIRST(&backlight_device_list);
+	int max;
+
+	if (bd == NULL || (max = bd->props.max_brightness) <= 0)
+		return -1;
+	if (percent >= 0) {
+		bd->props.brightness = max * MIN(percent, 100) / 100;
+		bd->ops->update_status(bd);
+	}
+	return (bd->props.brightness * 100 + max / 2) / max;
+}
+#endif
+
 void
 backlight_schedule_update_status(struct backlight_device *bd)
 {

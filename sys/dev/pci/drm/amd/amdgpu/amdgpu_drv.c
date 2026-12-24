@@ -3307,6 +3307,90 @@ static void	amdgpu_attach(device_t, device_t, void *);
 static int	amdgpu_detach(device_t, int);
 static void	amdgpu_attachhook(device_t);
 
+#ifdef AMDGPU_NULL_CONSOLE
+cons_decl(null);
+void nullconsattach(int);
+
+/*
+ * init(8) needs a console, or the kernel panics.  Lend it the null
+ * console's device until there is a wsdisplay, in case the GPU doesn't
+ * start.  The kernel can still print to the screen.
+ */
+static int
+amdgpu_null_console(device_t self)
+{
+	struct consdev *cn = cn_tab;
+
+	if (cn == NULL || cn->cn_dev != NODEV)
+		return 0;
+	nullcninit(NULL);
+	nullconsattach(0);
+	cn->cn_dev = cn_tab->cn_dev;
+	cn_tab = cn;
+	aprint_normal_dev(self, "null console %s\n",
+	    cn->cn_dev != NODEV ? "attached" : "failed");
+	return 0;
+}
+#endif
+
+/*
+ * The backlight: hw.amdgpu0.brightness in percent, and the hotkeys.
+ */
+int nbsd_backlight(int);
+
+static int
+amdgpu_sysctl_brightness(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int error, val = nbsd_backlight(-1);
+
+	node.sysctl_data = &val;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL)
+		return error;
+	if (val < 1 || val > 100)
+		return EINVAL;
+	return nbsd_backlight(val) < 0 ? ENXIO : 0;
+}
+
+static void
+amdgpu_brightness_up(device_t self)
+{
+	int val = nbsd_backlight(-1);
+
+	if (val >= 0)
+		nbsd_backlight(MIN(val + 5, 100));
+}
+
+static void
+amdgpu_brightness_down(device_t self)
+{
+	int val = nbsd_backlight(-1);
+
+	if (val >= 0)
+		nbsd_backlight(MAX(val - 5, 1));
+}
+
+static void
+amdgpu_backlight_attach(device_t self)
+{
+	const struct sysctlnode *node;
+
+	if (nbsd_backlight(-1) < 0)
+		return;
+	if (sysctl_createv(NULL, 0, NULL, &node, 0, CTLTYPE_NODE,
+	    device_xname(self), NULL, NULL, 0, NULL, 0,
+	    CTL_HW, CTL_CREATE, CTL_EOL) != 0 ||
+	    sysctl_createv(NULL, 0, &node, NULL, CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "brightness", SYSCTL_DESCR("Backlight, percent"),
+	    amdgpu_sysctl_brightness, 0, NULL, 0, CTL_CREATE, CTL_EOL) != 0)
+		aprint_error_dev(self, "can't create sysctl\n");
+	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_UP,
+	    amdgpu_brightness_up, false);
+	pmf_event_register(self, PMFE_DISPLAY_BRIGHTNESS_DOWN,
+	    amdgpu_brightness_down, false);
+}
+
 #ifdef AMDGPU_MANUAL_START
 /*
  * For tests: with AMDGPU_MANUAL_START nothing touches the GPU until
@@ -3350,29 +3434,6 @@ amdgpu_sysctl_start(SYSCTLFN_ARGS)
 	return error;
 }
 
-cons_decl(null);
-void nullconsattach(int);
-
-/*
- * init(8) needs a console, and there is no wsdisplay yet.  Lend it the
- * null console's device; the kernel can still print to the screen.
- */
-static int
-amdgpu_null_console(device_t self)
-{
-	struct consdev *cn = cn_tab;
-
-	if (cn == NULL || cn->cn_dev != NODEV)
-		return 0;
-	nullcninit(NULL);
-	nullconsattach(0);
-	cn->cn_dev = cn_tab->cn_dev;
-	cn_tab = cn;
-	aprint_normal_dev(self, "null console %s\n",
-	    cn->cn_dev != NODEV ? "attached" : "failed");
-	return 0;
-}
-
 static void
 amdgpu_manual_start(device_t self)
 {
@@ -3386,7 +3447,6 @@ amdgpu_manual_start(device_t self)
 	    amdgpu_sysctl_start, 0, (void *)self, 0,
 	    CTL_CREATE, CTL_EOL) != 0)
 		aprint_error_dev(self, "can't create sysctl\n");
-	config_finalize_register(self, amdgpu_null_console);
 }
 #endif
 
@@ -3630,6 +3690,9 @@ amdgpu_attach(device_t parent, device_t self, void *aux)
 
 	adev->shutdown = true;
 	/* firmware is on the root fs */
+#ifdef AMDGPU_NULL_CONSOLE
+	config_finalize_register(self, amdgpu_null_console);
+#endif
 #ifdef AMDGPU_MANUAL_START
 	aprint_normal_dev(self, "not started, set hw.%s.start=1\n",
 	    device_xname(self));
@@ -3820,6 +3883,7 @@ amdgpu_attachhook(device_t self)
 
 	afa.afa_adev = adev;
 	config_found(self, &afa, NULL, CFARGS(.iattr = "amdgpufbbus"));
+	amdgpu_backlight_attach(self);
 
 out:
 	if (r) {
